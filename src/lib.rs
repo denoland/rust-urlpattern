@@ -1178,4 +1178,56 @@ mod tests {
       UrlPattern::<Regex>::parse(init_res, Default::default())
     });
   }
+
+  #[test]
+  fn issue98_invalid_protocol_regexp_rejected_during_constructor_parse() {
+    // An invalid regexp group in the protocol component must be rejected
+    // immediately by `parse_constructor_string`, before matching special schemes.
+    let invalid_inputs = [
+      "([a-z)://example.com/path",
+      "http([0-9)://example.com/path",
+      "(http\\p{Invalid})://example.com/path",
+    ];
+    for input in invalid_inputs {
+      let res =
+        UrlPatternInit::parse_constructor_string::<regex::Regex>(input, None);
+      assert!(
+        matches!(res, Err(crate::Error::RegExp(_))),
+        "expected RegExp error for {input:?}, got {res:?}"
+      );
+    }
+
+    // Valid protocol regexps (special and non-special) continue to parse cleanly.
+    let special = UrlPatternInit::parse_constructor_string::<regex::Regex>(
+      "http(s?)://example.com/foo",
+      None,
+    )
+    .unwrap();
+    assert_eq!(special.protocol.as_deref(), Some("http(s?)"));
+    assert_eq!(special.hostname.as_deref(), Some("example.com"));
+    assert_eq!(special.pathname.as_deref(), Some("/foo"));
+    let compiled = UrlPattern::<Regex>::parse(special, Default::default()).unwrap();
+    assert!(compiled.test(crate::UrlPatternMatchInput::Url(
+      Url::parse("https://example.com/foo").unwrap()
+    )).unwrap());
+    assert!(!compiled.test(crate::UrlPatternMatchInput::Url(
+      Url::parse("ftp://example.com/foo").unwrap()
+    )).unwrap());
+
+    let custom = UrlPatternInit::parse_constructor_string::<regex::Regex>(
+      "(custom|myscheme)://example.com/path",
+      None,
+    )
+    .unwrap();
+    assert_eq!(custom.protocol.as_deref(), Some("(custom|myscheme)"));
+    assert_eq!(custom.pathname.as_deref(), Some("/path"));
+    let compiled_custom =
+      UrlPattern::<Regex>::parse(custom, Default::default()).unwrap();
+    assert!(compiled_custom.test(crate::UrlPatternMatchInput::Url(
+      Url::parse("custom://example.com/path").unwrap()
+    )).unwrap());
+    assert!(!compiled_custom.test(crate::UrlPatternMatchInput::Url(
+      Url::parse("other://example.com/path").unwrap()
+    )).unwrap());
+  }
 }

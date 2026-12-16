@@ -262,7 +262,8 @@ impl<'a> ConstructorStringParser<'a> {
       Some(&protocol_string),
       crate::canonicalize_and_process::canonicalize_protocol,
       Default::default(),
-    )?;
+    )?
+    .optionally_transpose_regex_error(true)?;
     if protocol_component.protocol_component_matches_special_scheme() {
       self.protocol_matches_special_scheme = true;
     }
